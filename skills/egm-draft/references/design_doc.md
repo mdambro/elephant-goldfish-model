@@ -101,6 +101,10 @@ problem.
 *   **Delivery**: [REST with axum, gRPC with tonic and the `proto` crate,
     Tauri commands, Dioxus server functions, or a combination; ports and
     listeners.]
+*   **Identity & Edge**: [For client-facing services: Kong route of each
+    RPC, roles or ownership each RPC requires and the use case rule that
+    checks them, and any exception to the gateway rule (peer-to-peer media)
+    with its reason.]
 *   **Responsibilities**: [Modules of each crate and what each makes
     public; one module per use case (command, error, own rules, and a struct
     with `execute`); rules as functions, types only with state; adapters only

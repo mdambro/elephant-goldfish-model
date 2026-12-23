@@ -96,6 +96,11 @@ They are architecture, so they belong above the implementation plan.
     rules that combine fields, depend on state, or need I/O belong to the
     application layer as `validations_rs` rules (Section 6), run at the start
     of the use case. State which rule protects each invariant and its code.
+*   **Identity and Edge**: For a service that a client outside the private
+    network calls, state the route each call takes through the gateway
+    (Section 5, Edge Security), the roles or ownership each RPC requires, the
+    use case rule that checks them, and every exception to the gateway rule
+    with its reason.
 
 ## 2. Implementation-Level Decisions (Zero-Decision Rust)
 
@@ -203,6 +208,16 @@ Report these as findings:
     `tokio_postgres::Row`, Tauri or Dioxus types used in `domain` or
     `application`. Map them to domain types in the adapter, with `TryFrom`
     where the conversion can fail.
+*   **Gateway Bypass**: A service listener, port, or DNS name that a client
+    outside the private network can reach without passing through the
+    gateway, other than the peer-to-peer exception in Section 5.
+*   **Trusted Identity Headers**: A service that takes the user, roles, or
+    tenant from request metadata (`x-user-id`, `x-roles`, consumer headers)
+    instead of from a JWT it validates itself.
+*   **Weak Client Flows**: The Implicit flow, the password grant (direct
+    access grants), a confidential client secret inside a mobile or desktop
+    app, login in an embedded WebView, or tokens in plain storage
+    (`SharedPreferences`, `UserDefaults`, files, logs).
 
 ## 5. Default Architecture
 
@@ -235,9 +250,66 @@ Rules:
     client and does not depend on `application`. Dioxus web (WASM) clients
     need gRPC-Web for gRPC.
 
+### Edge Security (Identity and Gateway)
+
+These rules apply to every service that a client outside the private network
+calls (the Flutter mobile app, a Tauri or Dioxus app on a user's machine).
+Keycloak is the identity provider and Kong Gateway OSS is the only entry
+point. [Edge Security Architecture](https://github.com/mdambro/elephant-goldfish-model/blob/main/docs/edge_security/README.md) has
+the flow, the settings, and example files.
+
+*   **Single entry point**: All client-to-backend traffic, gRPC included, goes
+    through Kong over TLS: `grpcs` on an HTTP/2 listener (`http2 ssl`). Kong
+    routes gRPC by full method path with `strip_path: false`. Services have no
+    public listener, port, or DNS name. Only Kong's network reaches them, and
+    Kong calls them over mutual TLS (`grpcs`, `tls_verify`, a client
+    certificate). The Kong Admin API and the Keycloak admin console are not
+    reachable from the internet.
+*   **Peer-to-peer exception**: Only the peer-to-peer media or data path
+    (WebRTC) bypasses Kong. The signaling server is a backend service behind
+    Kong like any other (gRPC stream or WebSocket, with the same JWT check).
+    TURN credentials are short-lived and issued by an authenticated call.
+*   **Client login**: Each app is a public Keycloak client using the
+    Authorization Code flow with PKCE (`S256`, enforced on the client). The
+    Implicit flow, direct access grants (password), and the device flow are
+    off. Login runs in the system browser (AppAuth), redirects to a
+    private-use URI scheme or a verified app link, and logout calls the
+    Keycloak end-session endpoint.
+*   **Tokens**: Access tokens live 5 minutes or less. Refresh tokens rotate on
+    every use (Revoke Refresh Token on, maximum reuse 0). An audience mapper
+    puts the API audience in `aud`, and a role mapper puts the user's roles in
+    a flat `roles` claim of the access token. Apps keep tokens only in the
+    Keychain or Keystore (`flutter_secure_storage`) and never log them.
+*   **Gateway check**: Kong validates every call with its bundled `jwt` plugin:
+    one consumer per realm, one `jwt_secrets` entry (RS256 public key) per
+    Keycloak signing key, `key_claim_name: kid`, `claims_to_verify: [exp]`, a
+    `maximum_expiration`, and no query-string or cookie tokens. Kong runs
+    DB-less: `kong.yml` is versioned, reviewed, and loaded through `POST
+    /config`, which takes effect without a restart. A Keycloak key rotation
+    adds the new key to `kong.yml` before Keycloak signs with it and removes
+    the old key only after the last token it signed has expired. Third-party
+    Kong plugins need a stated reason and a maintained release for the
+    running Kong version; `kong-plugin-jwt-keycloak` does not have one (its
+    tests stop at Kong 1.4).
+*   **Service check**: Kong forwards the `authorization` metadata unchanged
+    and injects no identity headers. Each service validates the JWT again in
+    `infrastructure` (tonic interceptor or tower layer): signature against the
+    realm JWKS (cached, refreshed in the background and on an unknown `kid`),
+    `iss`, `aud`, and `exp`. Kong's `jwt` plugin does not check `iss` or
+    `aud`, so this check is required, not optional. The adapter turns the
+    claims into a domain caller type (user ID newtype and roles enum) and
+    passes it in the command; authorization (role and ownership) is a use case
+    rule. A missing or invalid token maps to `Unauthenticated` and a denied
+    rule to `PermissionDenied`.
+*   **Abuse and revocation**: Kong limits requests per user (`sub` of the
+    validated token) and the Keycloak endpoints per IP; Keycloak brute force
+    detection is on. Logout revokes the refresh token. An access token stays
+    valid until it expires; a design that needs instant revocation states
+    which calls use token introspection instead.
+
 ## 6. Default Stack
 
-Versions as of November 2026; the document states the exact version
+Versions as of December 2026; the document states the exact version
 requirements it uses. A different crate for one of these roles is an
 architecture decision for the author.
 
@@ -259,6 +331,25 @@ architecture decision for the author.
     implementations live in `infrastructure` and map application errors to
     `tonic::Status` codes (for example `InvalidArgument`,
     `FailedPrecondition`, `NotFound`, `Internal`).
+*   **Identity provider: Keycloak 26.x** (26.8 in December 2026), behind Kong
+    with `proxy-headers=xforwarded` and a fixed `hostname`. One realm per
+    environment; the realm is exported to version control.
+*   **API gateway: Kong Gateway OSS 3.9.x** (`kong:3.9.5`), DB-less. Kong
+    publishes no open source images after 3.9, so the document states the
+    patch version in use; moving to Kong Enterprise or to another gateway is
+    an architecture decision.
+*   **JWT validation in services: `jsonwebtoken` 12** with exactly one
+    crypto backend feature (`rust_crypto` or `aws_lc_rs`). Build the
+    `DecodingKey` from the JWKS with `DecodingKey::from_jwk`, and set
+    `Validation::new(Algorithm::RS256)` with `set_issuer` and `set_audience`.
+    tonic interceptors are synchronous: they read keys that a background task
+    keeps fresh and never fetch the JWKS themselves.
+*   **Flutter client: `flutter_appauth` 13, `flutter_secure_storage` 11,
+    `grpc` 5.** A `ClientInterceptor` adds the token through a
+    `MetadataProvider` and refreshes it first when it is about to expire. A
+    call that fails with `UNAUTHENTICATED` (16) is retried once after a forced
+    refresh, and concurrent refreshes share one request, because a rotated
+    refresh token works only once.
 *   **PostgreSQL: `tokio-postgres` 0.7.** `connect` returns a `Client` and a
     `Connection`; the `Connection` must be spawned. `tokio-postgres` has no
     pool: use `deadpool-postgres` (or state another pool). Queries use `$1`
@@ -318,7 +409,9 @@ architecture decision for the author.
 *   **🔴 Blocker**: A missing feature-level decision from Section 1 that changes
     the architecture (error strategy, async model, ownership of shared state,
     crate boundaries); `unsafe` without documented invariants; a domain model
-    that can represent invalid states the requirements forbid.
+    that can represent invalid states the requirements forbid; a Gateway
+    Bypass, Trusted Identity Headers, or Weak Client Flow (Section 4); a
+    service that skips its own JWT check (Section 5, Edge Security).
 *   **🟡 Major**: An anti-pattern in a proposed API; a missing Section 2 item
     (Cargo details, signatures, error variants, `Send + Sync`); a pattern used
     without its problem; a type with more than one responsibility, or one
@@ -339,3 +432,8 @@ architecture decision for the author.
     [Tauri 2](https://v2.tauri.app/start/),
     [Dioxus 0.7](https://dioxuslabs.com/learn/0.7/),
     [validations_rs](https://github.com/mdambro/validations_rs)
+*   [Keycloak server administration](https://www.keycloak.org/docs/latest/server_admin/),
+    [Kong JWT plugin](https://developer.konghq.com/plugins/jwt/),
+    [Kong DB-less mode](https://developer.konghq.com/gateway/db-less-mode/),
+    [OAuth 2.0 for Native Apps (RFC 8252)](https://www.rfc-editor.org/rfc/rfc8252),
+    [jsonwebtoken](https://docs.rs/jsonwebtoken/latest/jsonwebtoken/)

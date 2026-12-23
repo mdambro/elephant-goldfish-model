@@ -1,0 +1,100 @@
+# Kong Gateway OSS 3.9 — configuración declarativa (DB-less).
+# Ver docs/edge_security/README.md. Los bloques <...> se completan antes de
+# cargar el archivo: `kong config parse` falla mientras queden.
+_format_version: "3.0"
+
+# CA interna que firmó los certificados de los microservicios. Kong la usa
+# para verificar el servidor upstream (tls_verify). El certificado cliente de
+# Kong (mTLS hacia upstream) va en KONG_CLIENT_SSL_CERT, no acá.
+ca_certificates:
+  - id: 0f2a4c9e-5b1d-4f7a-9c3e-2d8b6a1f4e70
+    cert: |
+      <PEM de la CA interna: -----BEGIN CERTIFICATE----- ...>
+
+# Un consumer por realm. Cada jwt_secret es una clave de firma RS256 de
+# Keycloak, identificada por su kid. Generar este bloque con
+# scripts/jwks-to-kong.sh; durante una rotación conviven dos entradas.
+consumers:
+  - username: keycloak-realm-app
+    jwt_secrets:
+      - key: "<kid de la clave RS256 activa>"
+        algorithm: RS256
+        rsa_public_key: |
+          <PEM de la clave pública: -----BEGIN PUBLIC KEY----- ...>
+
+services:
+  # Endpoints públicos de Keycloak (login, token, JWKS, logout). La consola y
+  # la API de administración (/admin) no tienen ruta y quedan sin exponer.
+  - name: keycloak
+    url: http://keycloak:8080
+    routes:
+      - name: keycloak-public
+        protocols: [https]
+        hosts: [auth.example.com]
+        paths: [/realms/, /resources/]
+        strip_path: false
+        preserve_host: true
+    plugins:
+      - name: rate-limiting
+        config:
+          minute: 60
+          limit_by: ip
+          policy: local
+          fault_tolerant: true
+
+  # Un service por microservicio gRPC; las rutas usan el path completo del
+  # servicio protobuf (/<paquete>.<Servicio>/).
+  - name: users-grpc
+    protocol: grpcs
+    host: users.internal
+    port: 50051
+    tls_verify: true
+    ca_certificates: [0f2a4c9e-5b1d-4f7a-9c3e-2d8b6a1f4e70]
+    connect_timeout: 5000
+    read_timeout: 30000
+    write_timeout: 30000
+    routes:
+      - name: users-v1
+        protocols: [grpcs]
+        hosts: [api.example.com]
+        paths: [/users.v1.UserService/]
+        strip_path: false
+    plugins:
+      # 1) pre-function (prioridad 1000000): copia el `sub` del token a un
+      #    header interno para el rate limit. El header que mande el cliente
+      #    se borra antes. No valida nada: eso lo hace el plugin jwt.
+      - name: pre-function
+        config:
+          access:
+            - |
+              local b64 = require "ngx.base64"
+              local cjson = require "cjson.safe"
+              kong.service.request.clear_header("x-rate-subject")
+              local auth = kong.request.get_header("authorization")
+              local payload = auth and auth:match("^[Bb]earer%s+[%w_-]+%.([%w_-]+)%.[%w_-]+$")
+              local claims = payload and cjson.decode(b64.decode_base64url(payload) or "")
+              if type(claims) == "table" and type(claims.sub) == "string" then
+                kong.service.request.set_header("x-rate-subject", claims.sub)
+              end
+      # 2) jwt (prioridad 1450): firma RS256 y exp. Rechaza con 401, que
+      #    Kong traduce a grpc-status 16 (UNAUTHENTICATED). No valida iss ni
+      #    aud: lo hace cada microservicio.
+      - name: jwt
+        config:
+          key_claim_name: kid
+          claims_to_verify: [exp]
+          maximum_expiration: 600
+          header_names: [authorization]
+          uri_param_names: []
+          cookie_names: []
+          secret_is_base64: false
+      # 3) rate-limiting (prioridad 910): solo cuenta tokens ya validados.
+      #    policy local = contador por nodo; con más de un nodo usar redis.
+      #    429 se traduce a grpc-status 8 (RESOURCE_EXHAUSTED).
+      - name: rate-limiting
+        config:
+          minute: 120
+          limit_by: header
+          header_name: x-rate-subject
+          policy: local
+          fault_tolerant: true

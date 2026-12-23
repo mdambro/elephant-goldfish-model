@@ -152,3 +152,30 @@ def test_new_issues_go_to_the_fork() -> None:
     assert upstream not in read(path), path
   assert json.loads(read(".claude-plugin/plugin.json"))["supportUrl"].endswith(
       "mdambro/elephant-goldfish-model/issues")
+
+
+def test_rust_standard_defines_edge_security() -> None:
+  text = read(STANDARD)
+  assert "### Edge Security (Identity and Gateway)" in text
+  assert "**Identity and Edge**" in text
+  for anti_pattern in ("**Gateway Bypass**", "**Trusted Identity Headers**",
+                       "**Weak Client Flows**"):
+    assert anti_pattern in text, f"Missing {anti_pattern} in {STANDARD}"
+  for item in ("Keycloak 26", "Kong Gateway OSS 3.9", "`jsonwebtoken` 12",
+               "PKCE (`S256`", "`key_claim_name: kid`"):
+    assert item in text, f"Missing {item} in {STANDARD}"
+  template = read("skills/egm-draft/references/design_doc.md")
+  assert "**Identity & Edge**" in template
+  assert "**Edge Security Gaps**" in read("agents/rust.md")
+  for path in ("docs/edge_security/README.md",
+               "docs/edge_security/docker-compose.yml",
+               "docs/edge_security/kong/kong.yml",
+               "docs/edge_security/keycloak/realm-app.json",
+               "docs/edge_security/rust/auth.rs",
+               "docs/edge_security/flutter/auth_interceptor.dart"):
+    assert (ROOT / path).is_file(), f"Missing {path}"
+  realm = json.loads(read("docs/edge_security/keycloak/realm-app.json"))
+  client = realm["clients"][0]
+  assert client["publicClient"] and not client["directAccessGrantsEnabled"]
+  assert not client["implicitFlowEnabled"]
+  assert client["attributes"]["pkce.code.challenge.method"] == "S256"
