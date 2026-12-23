@@ -56,6 +56,10 @@ The website does not mention any of these, because upstream does not have them.
 *   **One more reviewer.** `egm-rust-reviewer` joins Stage 7 and Stage 9 of
     `egm-review` and applies the
     [Rust Standard](../resources/document_standards/rust-standard.md).
+*   **Bootstrap for this stack only.** `egm-bootstrap` documents Rust, Dart
+    and Flutter, Protobuf, SQL, shell, and Kong and Keycloak configuration.
+    The website describes a bootstrap that handles many languages; this fork
+    skips code in any other language.
 *   **An onboarding guide** in Spanish, in
     [`docs/onboarding`](https://github.com/mdambro/elephant-goldfish-model/blob/main/docs/onboarding/README.md).
 

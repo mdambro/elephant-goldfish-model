@@ -11,6 +11,7 @@ to use it.
 | `/egm-draft` | Records `Language: Rust (default)` unless you, the brief, or the project's root docs name another language. Adds a `Rust Design Decisions` subsection to the Technical Plan and asks you to choose when a Rust decision has more than one defensible answer. Implementation plans include Cargo changes, Rust signatures, error enums, derives, and `cargo` verification commands. |
 | `/egm-review` | Stage 7 (feature spec) and Stage 9 (implementation plan) add the `egm-rust-reviewer` reviewer, which applies the [Rust Standard](../resources/document_standards/rust-standard.md). |
 | `/egm-review-loop` | Accepts `rust` as a reviewer and `rust-standard` as a standard. |
+| `/egm-bootstrap` | Documents only the default stack: `.rs`, `.dart`, `.proto`, `.sql`, shell scripts, and Kong and Keycloak configuration. It reads `Cargo.toml` and `pubspec.yaml`, records `cargo test -p <package>` (the package name from the crate's `Cargo.toml`) or `flutter test` / `dart test` without running them, and skips `target/`, `.dart_tool/`, and generated Dart code (`*.g.dart`, `*.pb.dart`). Directories in other languages get no README. |
 
 The Rust Standard checks two directions: Rust decisions left open, and patterns
 used without a problem that needs them. It also sets the defaults below; a
