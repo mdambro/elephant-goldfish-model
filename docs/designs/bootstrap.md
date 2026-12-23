@@ -6,6 +6,12 @@
 
 --------------------------------------------------------------------------------
 
+The [current bootstrap skill](../../skills/egm-bootstrap/SKILL.md) writes
+formatted Markdown directly and records verification commands for the reader.
+It recognizes only the fork's stack (Rust, Dart and Flutter, Protobuf, SQL,
+shell, and Kong and Keycloak configuration). Its execution constraints
+supersede the formatter steps and language lists in this design.
+
 ## 1. Overview & Problem Statement
 
 ### 1.1 The Problem

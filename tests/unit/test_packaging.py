@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import tempfile
 from xml.etree import ElementTree
 import zipfile
 
@@ -179,6 +180,26 @@ def test_rejects_escaping_or_missing_manifest_assets(
     build(source, "openai", tmp_path / "output")
 
 
+@pytest.mark.parametrize("skills,error", [
+    ("./missing-skills/", "Unbundled manifest reference"),
+    ("../skills/", "Unbundled manifest reference"),
+    (str(ROOT / "skills"), "Unbundled manifest reference"),
+    ("", "Invalid manifest skills path"),
+    (["./skills/"], "Invalid manifest skills path"),
+])
+def test_rejects_invalid_codex_skills_path(
+    source: Path, tmp_path: Path, skills: object, error: str,
+) -> None:
+  path = source / ".codex-plugin/plugin.json"
+  manifest = json.loads(path.read_text())
+  manifest["skills"] = skills
+  path.write_text(json.dumps(manifest))
+  output = tmp_path / "output"
+  with pytest.raises(ValueError, match=error):
+    build(source, "openai", output)
+  assert not output.exists()
+
+
 @pytest.mark.parametrize("agents", [
     "./.claude-plugin/agents/style.md", ["./.claude-plugin/agents/style.md"],
 ])
@@ -235,6 +256,56 @@ def test_rejects_escaping_or_missing_scalar_agent_references(
   assert not output.exists()
 
 
+@pytest.mark.parametrize("value", [5, True, None, 1.5, {"path": "x"}, ["x"]])
+def test_rejects_non_string_agent_list_entries(
+    source: Path, tmp_path: Path, value: object,
+) -> None:
+  path = source / ".claude-plugin/plugin.json"
+  manifest = json.loads(path.read_text())
+  manifest["agents"] = ["./.claude-plugin/agents/style.md", value]
+  path.write_text(json.dumps(manifest))
+  output = tmp_path / "output"
+  with pytest.raises(ValueError) as error:
+    build(source, "claude", output)
+  assert str(error.value) == f"Invalid manifest reference: {value!r}"
+  assert not output.exists()
+
+
+@pytest.mark.parametrize("target", ["claude", "openai"])
+@pytest.mark.parametrize("value", [5, ["x"], {"path": "x"}])
+def test_rejects_non_string_icon_references(
+    source: Path, tmp_path: Path, target: str, value: object,
+) -> None:
+  if target == "claude":
+    path = source / ".claude-plugin/plugin.json"
+    manifest = json.loads(path.read_text())
+    manifest["icon"] = value
+  else:
+    path = source / "plugin.json"
+    manifest = json.loads(path.read_text())
+    manifest["extensions"]["com.openai"]["interface"]["logo"] = value
+  path.write_text(json.dumps(manifest))
+  output = tmp_path / "output"
+  with pytest.raises(ValueError) as error:
+    build(source, target, output)
+  assert str(error.value) == f"Invalid manifest reference: {value!r}"
+  assert not output.exists()
+
+
+@pytest.mark.parametrize("key", ["composerIcon", "logo"])
+def test_rejects_non_string_codex_manifest_icons(
+    source: Path, tmp_path: Path, key: str,
+) -> None:
+  path = source / ".codex-plugin/plugin.json"
+  manifest = json.loads(path.read_text())
+  manifest["interface"][key] = 5
+  path.write_text(json.dumps(manifest))
+  output = tmp_path / "output"
+  with pytest.raises(ValueError, match="^Invalid manifest reference: 5$"):
+    build(source, "openai", output)
+  assert not output.exists()
+
+
 @pytest.mark.parametrize("key", ["composerIcon", "logo"])
 def test_rejects_missing_openai_interface_icons(
     source: Path, tmp_path: Path, key: str,
@@ -244,6 +315,52 @@ def test_rejects_missing_openai_interface_icons(
   del manifest["extensions"]["com.openai"]["interface"][key]
   path.write_text(json.dumps(manifest))
   with pytest.raises(ValueError, match=f"Missing OpenAI interface reference: {key}"):
+    build(source, "openai", tmp_path / "output")
+
+
+@pytest.mark.parametrize("target, file, keys, value", [
+    ("claude", ".claude-plugin/plugin.json", (), []),
+    ("openai", ".codex-plugin/plugin.json", (), "x"),
+    ("claude", "plugin.json", (), []),
+    ("claude", "plugin.json", ("extensions",), None),
+    ("claude", "plugin.json", ("extensions",), []),
+    ("claude", "plugin.json", ("extensions", "com.openai"), "x"),
+    ("openai", ".codex-plugin/plugin.json", ("interface",), "x"),
+    ("openai", ".codex-plugin/plugin.json", ("interface",), None),
+    ("openai", ".codex-plugin/plugin.json", ("interface",), []),
+    ("openai", "plugin.json", ("extensions", "com.openai", "interface"), "x"),
+])
+def test_rejects_non_object_manifest_fields(
+    source: Path, tmp_path: Path, target: str, file: str,
+    keys: tuple[str, ...], value: object,
+) -> None:
+  path = source / file
+  manifest = json.loads(path.read_text())
+  if keys:
+    parent = manifest
+    for key in keys[:-1]:
+      parent = parent[key]
+    parent[keys[-1]] = value
+  else:
+    manifest = value
+  path.write_text(json.dumps(manifest))
+  name = keys[-1] if keys else file
+  output = tmp_path / "output"
+  with pytest.raises(ValueError) as error:
+    build(source, target, output)
+  assert str(error.value) == f"Invalid manifest {name}: {value!r}"
+  assert not output.exists()
+
+
+@pytest.mark.parametrize("key", ["composerIcon", "logo"])
+def test_rejects_unbundled_codex_manifest_icons(
+    source: Path, tmp_path: Path, key: str,
+) -> None:
+  path = source / ".codex-plugin/plugin.json"
+  manifest = json.loads(path.read_text())
+  manifest["interface"][key] = "./assets/missing.svg"
+  path.write_text(json.dumps(manifest))
+  with pytest.raises(ValueError, match="Unbundled manifest reference"):
     build(source, "openai", tmp_path / "output")
 
 
@@ -353,6 +470,7 @@ def test_archive_claimed_after_preflight_is_not_overwritten(
   monkeypatch.setattr(zipfile, "ZipFile", claim_archive)
   with pytest.raises(FileExistsError):
     build(source, target, output)
+  assert not (output / f"egm-{target}").exists()
   if claim != "file":
     assert archive.is_symlink()
     if claim == "symlink":
@@ -379,3 +497,57 @@ def test_published_claude_runtime_is_current(tmp_path: Path) -> None:
       "<output-dir>`; replace `distributions/claude` with the generated "
       "`egm-claude` folder."
   )
+
+
+@pytest.mark.parametrize("target", ["claude", "openai"])
+@pytest.mark.parametrize("failure", ["copy", "interrupt", "link"])
+def test_failed_build_removes_only_its_output(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    target: str, failure: str,
+) -> None:
+  output = tmp_path / "output"
+  output.mkdir()
+  sentinel = output / "existing.txt"
+  sentinel.write_text("other build")
+  if failure == "link":
+    def fail_link(self: Path, other: Path) -> None:
+      raise OSError("hard links unsupported")
+
+    monkeypatch.setattr(Path, "hardlink_to", fail_link)
+  else:
+    error = OSError("disk full") if failure == "copy" else KeyboardInterrupt()
+    write_bytes = Path.write_bytes
+    writes = []
+
+    def fail_fifth_write(self: Path, data: bytes) -> int:
+      writes.append(self)
+      if len(writes) == 5:
+        raise error
+      return write_bytes(self, data)
+
+    monkeypatch.setattr(Path, "write_bytes", fail_fifth_write)
+  with pytest.raises(KeyboardInterrupt if failure == "interrupt" else OSError):
+    build(source, target, output)
+  assert list(output.iterdir()) == [sentinel]
+  monkeypatch.undo()
+  folder, archive = build(source, target, output)
+  assert folder.is_dir() and archive.is_file()
+  assert sentinel.read_text() == "other build"
+
+
+@pytest.mark.parametrize("target", ["claude", "openai"])
+def test_failure_after_linking_removes_new_archive(
+    source: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str,
+) -> None:
+  output = tmp_path / "output"
+  cleanup = tempfile.TemporaryDirectory.cleanup
+
+  def fail_cleanup(self: tempfile.TemporaryDirectory) -> None:
+    cleanup(self)
+    raise OSError("cleanup failed")
+
+  # Removing the staging directory is the only step after the ZIP is linked.
+  monkeypatch.setattr(tempfile.TemporaryDirectory, "cleanup", fail_cleanup)
+  with pytest.raises(OSError, match="cleanup failed"):
+    build(source, target, output)
+  assert not list(output.iterdir())
