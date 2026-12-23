@@ -17,6 +17,7 @@ NAME_RE = r"(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?"
 COMPATIBILITY_MANIFESTS = (
     ".claude-plugin/plugin.json",
     ".codex-plugin/plugin.json",
+    ".plugin/plugin.json",
 )
 MARKETPLACES = (
     ".agents/plugins/marketplace.json",
@@ -198,6 +199,20 @@ def test_scratch_files_use_private_directories() -> None:
       encoding="utf-8").split())
   assert "never a fixed, shared path" in skill
   assert "If neither exists, skip them." in skill
+
+
+def test_bootstrap_writes_markdown_without_running_repository_code() -> None:
+  for path in ("skills/egm-bootstrap/SKILL.md",
+               "agents/bootstrap_orchestrator.md"):
+    text = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+    assert "Do not execute repository-provided code" in text
+    assert "Record verification commands" in text
+    assert "without running them" in text
+  skill = " ".join((ROOT / "skills/egm-bootstrap/SKILL.md").read_text(
+      encoding="utf-8").split())
+  assert "npx prettier" not in skill
+  assert ("Do not execute repository-provided code or verification "
+          "commands.") in skill
 
 
 def test_claude_permissions_remain_under_user_control() -> None:

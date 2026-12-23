@@ -73,6 +73,7 @@ If your harness has no subagent tool, stop and tell the user: a review in the sa
 *   **`TargetFile`**: Absolute or relative path to the design document.
 *   **`GoldfishContext`** (Optional): Reading list to establish the system
     baseline. If omitted, it holds only the linked files that Step 1.3 adds.
+*   **`Attachments`** (Optional): Diagrams, screenshots, or data files.
 *   **`Step` (Optional)**: Specific pipeline preset or stage to run (e.g.
     `interactive`, `uninterrupted`, `feature_spec`, `implementation`, or an
     individual stage `5`, `6`, `7`, `8`, `9`). If omitted, the user is prompted.
@@ -85,9 +86,8 @@ If your harness has no subagent tool, stop and tell the user: a review in the sa
     *   Explain to the user that the target design document path is required to
         analyze its structure and discover the semantic split.
     *   Prompt the user in chat for the path via a regular text message (do NOT
-        use structured question tools such as `ask_question`, as providing an
-        arbitrary file path is an open-ended text input, not a choice between
-        fixed options) and end your turn.
+        use structured question tools such as `ask_question`: a file path is
+        open-ended text, not a fixed choice) and end your turn.
 2.  Once `TargetFile` is provided, verify if `GoldfishContext` is provided (an
     empty list counts as provided, as does the user explicitly stating in their
     prompt to proceed with no additional context). If missing:
@@ -110,10 +110,17 @@ If your harness has no subagent tool, stop and tell the user: a review in the sa
     regular text, ask which to include, and end your turn; if no one can
     answer, as in a headless run, leave them all out and keep going. Add only
     approved ones and tell the user which were left out. Some reviewers cannot
-    open URLs, so save each approved page as a file in the working directory
-    (or your harness's artifact directory) and pass its path. Pass
+    open URLs, so save the raw page of each URL in `GoldfishContext` as a new
+    file in the working (or artifact) directory and pass its absolute path
+    instead. If a page cannot be saved, ask the user for
+    a local copy and end your turn; if no one can answer, as in a headless run,
+    leave it out, tell the user, and keep going. Pass
     `GoldfishContext` to every stage except Stage 6, which reads the document
     alone; tell any synthesizer to give these files to each reviewer.
+4.  **Input Preflight (run later)**: Right after Step 1.3, confirm you can
+    read every input (`TargetFile`, `GoldfishContext`, `Attachments`) and
+    record its type (`text`, `image`, `attachment`). If one is missing or
+    unreadable, stop before any stage and name it, its type, and the fix.
 
 ### Step 2: Curated Pipeline Preset Selection
 
@@ -246,33 +253,23 @@ plain chat):
         *   Option 2: `I will update doc manually (pause session; notify me in
             chat when edits are complete to re-run)`.
         *   Option 3: `Pause Review (save progress and exit)`.
-2.  **Resolution Semantics (Option 1 for Stages 7 and 9)**:
-    *   **Hand-off to Resolver**: The agent invokes `egm-resolve` in the primary
-        Elephant context window on the target range (`FeatureRange` or
-        `DetailedRange`), passing the parsed findings from `critic_report.md` or
-        `implementation_readiness_report.md`.
-    *   **Resolution Workflow**: The Elephant classifies each finding (`PROPOSE
-        FIX` vs `CONTEST`), writes `goldfish_review_report.md`, and executes
-        approved edits on `TargetFile` via file editing tools.
-    *   **Convergence**: After applying fixes, re-read `TargetFile` to
-        recalculate line bounds, and either advance to the next stage or re-run
-        the stage audit (enforcing max 1 re-audit limit).
-3.  **Pause & Resume Semantics (Manual Doc Updates)**:
-    *   **Turn Yield**: The agent confirms in chat that the review is paused for
-        manual document edits, and yields execution immediately.
-    *   **Resume Notification**: When the author replies in chat indicating
-        edits are complete:
-        *   Re-read `TargetFile` to recalculate line shifts.
-        *   If Step 1.3 has run, apply its rules to links added since then.
-        *   Re-run the current stage subflow.
-        *   **1-Audit Convergence Cap**: Each stage allows a maximum of 1
-            re-audit. If manual doc updates are requested again after a
-            re-audit, inform the author that the cap is reached, document
-            residual findings as accepted trade-offs, auto-bind Option 0, and
-            advance to the next stage.
-4.  **Graceful Halt Semantics (`Pause Review`)**:
-    *   Halt execution immediately with zero tools, preserving all report
-        artifacts.
+2.  **Resolution (Option 1 for Stages 7 and 9)**: Invoke `egm-resolve` in the
+    primary Elephant context on `FeatureRange` or `DetailedRange` with the
+    findings from `critic_report.md` or `implementation_readiness_report.md`.
+    It classifies each finding (`PROPOSE FIX` vs `CONTEST`), writes
+    `goldfish_review_report.md`, and applies approved edits to `TargetFile`.
+    Then re-read `TargetFile` to recalculate line bounds, and advance or re-run
+    the stage audit (at most 1 re-audit).
+3.  **Pause & Resume (Manual Doc Updates)**: Confirm in chat that the review
+    is paused for manual edits and yield. When the author says the edits are
+    complete, re-read `TargetFile` to recalculate line shifts, apply Step 1.3
+    to links added since it ran (if it has run), and re-run the current stage.
+    **1-Audit Convergence Cap**: each stage allows at most 1 re-audit. If
+    manual updates are requested again after it, tell the author the cap is
+    reached, record residual findings as accepted trade-offs, auto-bind
+    Option 0, and advance.
+4.  **Graceful Halt (`Pause Review`)**: Halt immediately with zero tools,
+    preserving all report artifacts.
 
 ### Subflow: Uninterrupted Full Flow
 
@@ -304,6 +301,11 @@ plain chat):
         Major, 🟢 Nit).
     *   Build a Traceability Matrix mapping raw findings to consolidated action
         items.
+    *   Every Blocker and every Major must include a checkable citation (the
+        target file path plus a section heading or a short quote from the
+        target) or the explicit status word `unverified`. A line number alone
+        is not a citation: find the heading or quote first. A Nit may omit a
+        citation.
 3.  **Deliverable Delivery**: Write to `consolidated_review_report.md` using
     your file-writing tool.
 4.  **Notify User**: Output a concise chat notification pointing to

@@ -81,13 +81,15 @@ Use the draft path returned by the agent.
 
 Fresh reviewers check the design, its clarity, its fit with the code, and its implementation plan. Choose which findings to address. When you approve the design, ask your coding agent to implement it.
 
-See the [workflow guide](docs/getting_started.md) for the full process, including saving approved specifications under `docs/designs/`.
+See the [workflow guide](docs/getting_started.md) for the full process, including saving approved specifications under `docs/designs/`. To pick up where you left off, see [What to Run Next](docs/getting_started.md#what-to-run-next).
 
 ## Rust by default
 
 This fork treats Rust as the default language. Drafts record a `Language`
 field and the Rust decisions that shape the code, and reviews add the
 `egm-rust-reviewer` reviewer with the [Rust Standard](resources/document_standards/rust-standard.md).
+`egm-bootstrap` documents only this fork's stack: Rust, Dart and Flutter,
+Protobuf, SQL, shell, and Kong and Keycloak configuration.
 See [Rust by default](docs/rust.md) to use another language or set up a Rust
 project. New developers start with the [onboarding guide](https://github.com/mdambro/elephant-goldfish-model/blob/main/docs/onboarding/README.md)
 (in Spanish): a Rust course, the default stack, and a practice project.
@@ -115,7 +117,7 @@ You can use each skill when you need it. You do not have to follow the full sequ
     <tr valign="top"><td width="160" valign="top"><img src="skills/egm-brainstorm/assets/icon.svg" width="20" height="20" alt="" align="top">&nbsp;<a href="skills/egm-brainstorm/SKILL.md">Brainstorm</a></td><td>Test an idea and write a concept brief.</td></tr>
     <tr valign="top"><td width="160" valign="top"><img src="skills/egm-draft/assets/icon.svg" width="20" height="20" alt="" align="top">&nbsp;<a href="skills/egm-draft/SKILL.md">Draft</a></td><td>Turn a brief or existing notes into a design document.</td></tr>
     <tr valign="top"><td width="160" valign="top"><img src="skills/egm-resolve/assets/icon.svg" width="20" height="20" alt="" align="top">&nbsp;<a href="skills/egm-resolve/SKILL.md">Resolve</a></td><td>Work through review findings and agree on changes.</td></tr>
-    <tr valign="top"><td width="160" valign="top"><img src="skills/egm-bootstrap/assets/icon.svg" width="20" height="20" alt="" align="top">&nbsp;<a href="skills/egm-bootstrap/SKILL.md">Bootstrap</a></td><td>Create or update documentation for an existing codebase.</td></tr>
+    <tr valign="top"><td width="160" valign="top"><img src="skills/egm-bootstrap/assets/icon.svg" width="20" height="20" alt="" align="top">&nbsp;<a href="skills/egm-bootstrap/SKILL.md">Bootstrap</a></td><td>Create or update documentation for an existing Rust or Flutter codebase.</td></tr>
     <tr valign="top"><td width="160" valign="top"><img src="skills/egm-review/assets/icon.svg" width="20" height="20" alt="" align="top">&nbsp;<a href="skills/egm-review/SKILL.md">Review</a></td><td>Review a design with fresh agents across five stages.</td></tr>
     <tr valign="top"><td width="160" valign="top"><img src="skills/egm-review-loop/assets/icon.svg" width="20" height="20" alt="" align="top">&nbsp;<a href="skills/egm-review-loop/SKILL.md">Review&nbsp;loop</a></td><td>Run a configured group of reviewers for a specific review task.</td></tr>
     <tr valign="top"><td width="160" valign="top"><img src="skills/egm-drift-report/assets/icon.svg" width="20" height="20" alt="" align="top">&nbsp;<a href="skills/egm-drift-report/SKILL.md">Drift&nbsp;report</a></td><td>Compare checked-in documents with the current source code.</td></tr>

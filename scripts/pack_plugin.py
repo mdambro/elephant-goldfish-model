@@ -6,6 +6,7 @@
 import argparse
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import zipfile
 
@@ -54,6 +55,13 @@ REQUIRED_SHARED = (
 )
 
 
+def require_object(value: object, name: str) -> dict:
+  """Return a manifest value that must be a JSON object, or name the bad field."""
+  if not isinstance(value, dict):
+    raise ValueError(f"Invalid manifest {name}: {value!r}")
+  return value
+
+
 def build(root: Path, target: str, output: Path) -> tuple[Path, Path]:
   """Write a new runtime folder and ZIP; refuse unsafe inputs or overwrites."""
   root = root.resolve()
@@ -77,9 +85,12 @@ def build(root: Path, target: str, output: Path) -> tuple[Path, Path]:
   for name in REQUIRED_SHARED + (HOST[target][0],):
     if Path(name) not in files:
       raise ValueError(f"Missing required file: {name}")
-  manifest = json.loads((root / HOST[target][0]).read_text(encoding="utf-8"))
-  portable = json.loads((root / "plugin.json").read_text(encoding="utf-8"))
-  openai = portable.get("extensions", {}).get("com.openai", {})
+  manifest = require_object(
+      json.loads((root / HOST[target][0]).read_text(encoding="utf-8")), HOST[target][0])
+  portable = require_object(
+      json.loads((root / "plugin.json").read_text(encoding="utf-8")), "plugin.json")
+  extensions = require_object(portable.get("extensions", {}), "extensions")
+  openai = require_object(extensions.get("com.openai", {}), "com.openai")
   if manifest.get("hooks") or portable.get("hooks") or openai.get("hooks"):
     raise ValueError("Directory packages cannot contain hooks")
   for metadata in (manifest, portable, openai):
@@ -89,38 +100,58 @@ def build(root: Path, target: str, output: Path) -> tuple[Path, Path]:
   if not isinstance(agents, (str, list)):
     raise ValueError(f"Invalid manifest agents: {agents!r}")
   references = [agents] if isinstance(agents, str) else list(agents)
-  interface = openai.get("interface", {})
   if target == "openai":
-    interface = interface or manifest.get("interface", {})
-    for key in ("composerIcon", "logo"):
-      if not interface.get(key):
-        raise ValueError(f"Missing OpenAI interface reference: {key}")
-      references.append(interface[key])
+    skills_root = manifest.get("skills", "./skills/")
+    if not isinstance(skills_root, str) or not skills_root:
+      raise ValueError(f"Invalid manifest skills path: {skills_root!r}")
+    references.extend(str(Path(skills_root) / skill / "SKILL.md") for skill in SKILLS)
+    # Codex reads the host manifest, so check it as well as the portable copy.
+    interfaces = [manifest.get("interface", {})]
+    if "interface" in openai:
+      interfaces.append(openai["interface"])
+    for interface in interfaces:
+      require_object(interface, "interface")
+      for key in ("composerIcon", "logo"):
+        if not interface.get(key):
+          raise ValueError(f"Missing OpenAI interface reference: {key}")
+        references.append(interface[key])
   else:
     references.append(manifest.get("icon", "./.claude-plugin/icon.png"))
   for reference in references:
+    if not isinstance(reference, str):
+      raise ValueError(f"Invalid manifest reference: {reference!r}")
     path = Path(reference)
     if path.is_absolute() or ".." in path.parts or path not in files:
       raise ValueError(f"Unbundled manifest reference: {reference}")
   output.mkdir(parents=True, exist_ok=True)
+  # mkdir and hardlink_to refuse existing paths, so this call owns what they create.
   folder.mkdir()
-  with tempfile.TemporaryDirectory(prefix=".egm-", dir=output) as temporary:
-    staged = Path(temporary) / archive.name
-    with zipfile.ZipFile(staged, "x", zipfile.ZIP_DEFLATED) as bundle:
-      for relative in sorted(files):
-        data = (root / relative).read_bytes()
-        destination = folder / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(data)
-        destination.chmod(0o644)
-        info = zipfile.ZipInfo(relative.as_posix(), (1980, 1, 1, 0, 0, 0))
-        info.create_system = 3
-        info.external_attr = 0o100644 << 16
-        info.compress_type = zipfile.ZIP_DEFLATED
-        bundle.writestr(info, data)
-    # Windows exclusive file creation can follow a dangling symlink. Linking
-    # the completed ZIP claims the final directory entry without following it.
-    archive.hardlink_to(staged)
+  linked = False
+  try:
+    with tempfile.TemporaryDirectory(prefix=".egm-", dir=output) as temporary:
+      staged = Path(temporary) / archive.name
+      with zipfile.ZipFile(staged, "x", zipfile.ZIP_DEFLATED) as bundle:
+        for relative in sorted(files):
+          data = (root / relative).read_bytes()
+          destination = folder / relative
+          destination.parent.mkdir(parents=True, exist_ok=True)
+          destination.write_bytes(data)
+          destination.chmod(0o644)
+          info = zipfile.ZipInfo(relative.as_posix(), (1980, 1, 1, 0, 0, 0))
+          info.create_system = 3
+          info.external_attr = 0o100644 << 16
+          info.compress_type = zipfile.ZIP_DEFLATED
+          bundle.writestr(info, data)
+      # Windows exclusive file creation can follow a dangling symlink. Linking
+      # the completed ZIP claims the final directory entry without following it.
+      archive.hardlink_to(staged)
+      linked = True
+  except BaseException:
+    # Partial output would block every retry. A ZIP another build claimed stays.
+    shutil.rmtree(folder, ignore_errors=True)
+    if linked:
+      archive.unlink(missing_ok=True)
+    raise
   return folder, archive
 
 
