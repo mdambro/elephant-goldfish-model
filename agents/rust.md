@@ -35,7 +35,7 @@ Inspect the `Mode` parameter specified by the caller:
 Evaluate the raw feature concept for Rust language and ecosystem fit:
 1. **Ecosystem Fit**: Which established crates already solve parts of the concept? Which parts would need custom code, `unsafe`, or FFI?
 2. **Execution Model**: Does the concept need `async`, threads, or neither? What shared state does it imply?
-3. **Delivery Fit**: Which transport (REST with axum, gRPC with tonic) or frontend (Tauri, Dioxus) does the concept need, and does it fit the default architecture in Section 5?
+3. **Delivery Fit**: Which transport (REST with axum, gRPC with tonic) or frontend (Tauri, Dioxus) does the concept need, and does it fit the default architecture in Section 5? If a client outside the private network calls it, does it fit the Edge Security rules (Keycloak, Kong, JWT checked again in the service)?
 4. Report language-fit risks and reuse opportunities back to the orchestrator.
 
 ### IF Mode: REVIEW (Document Audit)
@@ -55,6 +55,7 @@ Audit the target document file and line range specified by the caller:
 * **Missed Reuse**: A new type, trait, or crate that duplicates one already in the codebase or the standard library.
 * **Responsibility and Layer Violations**: Types or modules with more than one reason to change, one responsibility split across trivial types or files, logic in adapters, transport or storage types inside `domain` or `application`.
 * **Stack Deviations**: A Section 6 practice ignored, or a different crate for a Section 6 role, without a stated reason.
+* **Edge Security Gaps**: A client-facing service without the Section 5 Edge Security rules: a path around Kong, identity read from headers instead of a validated JWT, a weak client flow, or authorization left out of the use case.
 
 ---
 

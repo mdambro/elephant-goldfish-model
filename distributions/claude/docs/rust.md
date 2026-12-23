@@ -32,6 +32,10 @@ design may change them, but it must say why.
 *   **Validation**: domain newtypes for format invariants; `validations_rs`
     0.3 rules in `application` for business rules (functions with `ensure`,
     catalog rules with `on`, `AsyncRule` for I/O).
+*   **Edge security**: client-facing services sit behind Kong Gateway OSS 3.9
+    (DB-less, bundled `jwt` plugin) with Keycloak as the identity provider;
+    apps log in with Authorization Code and PKCE, and each service validates
+    the JWT again. See [Edge Security Architecture](https://github.com/mdambro/elephant-goldfish-model/blob/main/docs/edge_security/README.md) (in Spanish).
 
 The full rules are in Sections 5 and 6 of the
 [Rust Standard](../resources/document_standards/rust-standard.md).
